@@ -1,0 +1,89 @@
+## Molecule 扩展开发规则（基于 app/src/extensions/TestExtension.tsx）
+
+目标：统一扩展开发习惯与概念，提升在 Cursor 中协作效率。
+
+### 基本概念
+- 实例创建：使用 `create({ extensions, defaultLocale, defaultColorTheme, onigurumPath })` 创建实例；在 React 中 `instance.render(container)` 挂载，组件卸载时 `instance.dispose()` 释放。
+- 扩展结构（IExtension）：
+  - `id`/`name`：扩展标识。
+  - `contributes`：声明式能力（如 `Modules.menuBar`、`Grammar`）。
+  - `activate(molecule, monaco)`：扩展入口，进行控制器注册与事件绑定。
+
+### 常用控制器与规范
+1) ActivityBar
+   - 使用 `activityBar.add({ id, name, icon, alignment, sortIndex })` 注册按钮。
+   - 用 `activityBar.onContextMenu` 触发 `contextMenu.add([...])` 右键菜单。
+
+2) Sidebar
+   - 用 `sidebar.add({ id, name, render })` 注册侧边栏视图，传入扩展上下文 `context`。
+   - 异步时使用 `sidebar.setLoading(true/false)` 控制加载态。
+
+3) ContextMenu
+   - 统一通过 `contextMenu.add(items)` 注入菜单项；`contextMenu.onClick` 处理点击。
+   - 项配置：`{ id, name, disabled? }` 或 `{ id, type: 'divider' }`。
+
+4) FolderTree（资源树）
+   - 校验重命名：`folderTree.onRename((input, node) => { setValidateInfo({ status, message }) })`，必要时 `return false` 阻止。
+   - 初始化根目录：`folderTree.onCreateRoot` → 拉取工作区树 → `folderTree.add(tree)`；同步
+     - `explorer.update({ id: EXPLORER_ITEM_WORKSPACE, name })`
+     - `sidebar.updateToolbar(SIDEBAR_ITEM_EXPLORER, { id, name })`
+   - 懒加载：`folderTree.onLoad(id)` 时 `addLoading/removeLoading` 包裹，成功用 `folderTree.update({ id, children })`。
+   - 选择：`folderTree.onSelect(node)` 先找是否已有 Tab，存在则 `editor.setCurrent(tabId, groupId)`，否则文件节点 `openFile(node)`。
+   - 更新：`folderTree.onUpdate(node)` 批量同步已打开 Tab 的 `name/icon/breadcrumb`，期间 `editor.setLoading(true/false)`。
+   - 拖拽：`folderTree.onDrop((source, target) => folderTree.drop(source.id, target.id))`。
+   - 右键命令：`folderTree.onContextMenuClick((item, node))` 搭配 `builtin.getConstants()`（如 `EXPLORER_CONTEXTMENU_OPEN_TO_SIDE`）。
+
+5) Search
+   - 结果选择：`search.onSelect(node)` 文件则走 `openFile({ id, name })`。
+   - 输入与回车：
+     - `search.onEnter(handler)` 触发一次性提交。
+     - `search.onSearch(debounce(handler, 1000))` 做节流查询。
+   - 结果写入：`search.setResult(items, total)` 并 `search.expandAll()`；长耗时配合 `sidebar.setLoading(true/false)`。
+
+6) Editor
+   - 打开：`editor.open(tab, groupId)`；打开前后用 `editor.setLoading(true/false)`；`tab` 建议带 `language` 与 `breadcrumb`。
+   - 关闭回调：`editor.onClose((tabs) => notification.open({ value: \`关闭了 ${tabs.length} 个 tab\` }))`。
+   - 当前变化：`editor.onCurrentChange((_, next) => next.tabId && folderTree.setCurrent(next.tabId))`。
+
+7) MenuBar
+   - 选择项：`menuBar.onSelect(menuId)`，如 `MENUBAR_ITEM_ABOUT` 打开官网。
+   - 自定义订阅：`menuBar.subscribe('APP_DEBUG_ICON', () => monaco.QuickInputService.createQuickPick()...)`。
+
+8) Notification & Layout
+   - 错误/提示：`layout.setNotification(true)` 后，使用 `notification.add/open({ id, value })` 输出消息。
+
+9) Explorer
+   - 标题联动：`explorer.update({ id: EXPLORER_ITEM_WORKSPACE, name })` 与工作区名称保持一致。
+
+10) Grammar（TextMate 语法）
+   - 通过 `contributes[IContributeType.Grammar] = [...]` 注册语言 `id/aliases/extensions/grammar/scopeName`。
+   - 配套静态资源：`app/public/grammars/*.tmLanguage.json` 与 `app/public/configurations/*.json`。
+
+### 代码模式与最佳实践
+- 加载与错误：所有异步流程统一使用 `setLoading(true/false)` 与 `notification.add/open` 报错。
+- 常量统一：通过 `molecule.builtin.getConstants()` 获取内置枚举/常量，避免硬编码。
+- 语言推断：提供 `inferLanguage(filename)`（示例在 TestExtension 中的 `openFile`）以生成 Monaco 语言 id。
+- 性能：搜索等输入事件使用 `lodash-es/debounce` 节流，减少无效请求。
+- 类型：扩展回调参数请显式标注类型，避免 TS 隐式 `any`（例如 `onSelect((treeNode: ITreeNode) => ...)`）；在 app 中若直接引用包名类型失败，优先使用本地 `types` 或通过 `IMoleculeContext` 的方法签名推断。
+- 资源树与编辑器联动：选择、重命名、打开、更新应保持 Tab 与树节点的一致性（`id/name/breadcrumb`）。
+
+### 约定 API（示例方法签名，供补全参考）
+- `molecule.activityBar.add(item)`
+- `molecule.sidebar.add({ id, name, render })`
+- `molecule.contextMenu.add(items)` / `molecule.contextMenu.onClick(handler)`
+- `molecule.folderTree.{add,update,get,setCurrent,addLoading,removeLoading,drop,setValidateInfo}`
+- `molecule.folderTree.{onCreateRoot,onLoad,onSelect,onUpdate,onRename,onDrop,onContextMenu,onContextMenuClick}`
+- `molecule.search.{onSearch,onEnter,onSelect,setResult,expandAll}`
+- `molecule.editor.{open,getTab,getGroups,setCurrent,setLoading,updateTab,onClose,onCurrentChange,getState}`
+- `molecule.menuBar.{onSelect,subscribe}`
+- `molecule.notification.{add,open}`
+- `molecule.layout.setNotification(bool)`
+- `molecule.explorer.update(item)`
+- `molecule.builtin.getConstants()`
+
+### 参考文件
+- `app/src/extensions/TestExtension.tsx`
+- `app/src/extensions/grammars.ts`
+- `app/mock/api.mock.ts`（工作区、文件、搜索的 mock 接口）
+
+
