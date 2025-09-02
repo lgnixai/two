@@ -37,6 +37,68 @@ export default defineMock([
             return { data };
         },
     },
+    {
+        url: '/api/extensions',
+        method: 'GET',
+        body: {
+            data: [
+                {
+                    id: 'rss',
+                    name: 'RSS 订阅',
+                    version: '0.1.0',
+                    enabled: true,
+                    author: 'core',
+                    description: '订阅源管理与阅读',
+                    updatedAt: Date.now(),
+                },
+                {
+                    id: 'cms',
+                    name: 'CMS 内容管理',
+                    version: '0.1.0',
+                    enabled: false,
+                    author: 'core',
+                    description: '内容建模与发布',
+                    updatedAt: Date.now(),
+                },
+            ],
+        },
+    },
+    {
+        url: '/api/extensions/:id',
+        method: 'GET',
+        body(request) {
+            const id = request.params.id as string;
+            const map: Record<string, any> = {
+                rss: {
+                    id: 'rss',
+                    name: 'RSS 订阅',
+                    version: '0.1.0',
+                    enabled: true,
+                    author: 'core',
+                    homepage: 'https://example.com/rss',
+                    repository: 'https://example.com/repo/rss',
+                    description: '管理订阅源、抓取与阅读，支持未读计数与关键字过滤。',
+                    capabilities: ['sidebar', 'panel', 'notification'],
+                    installedAt: Date.now() - 86400000,
+                    updatedAt: Date.now(),
+                },
+                cms: {
+                    id: 'cms',
+                    name: 'CMS 内容管理',
+                    version: '0.1.0',
+                    enabled: false,
+                    author: 'core',
+                    homepage: 'https://example.com/cms',
+                    repository: 'https://example.com/repo/cms',
+                    description: '内容建模、草稿、发布与历史版本管理。',
+                    capabilities: ['sidebar', 'editor', 'search'],
+                    installedAt: Date.now() - 172800000,
+                    updatedAt: Date.now(),
+                },
+            };
+            return { data: map[id] };
+        },
+    },
 ]);
 
 function getFolderAndFiles(p: string) {

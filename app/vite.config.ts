@@ -15,7 +15,8 @@ export default defineConfig({
             languageWorkers: ['editorWorkerService'],
         }),
         mockDevServerPlugin({
-            include: 'app/mock/**/*.mock.{ts,js,cjs,mjs,json,json5}',
+            // 在 app 目录作为根目录时，这里不需要再加前缀 app/
+            include: 'mock/**/*.mock.{ts,js,cjs,mjs,json,json5}',
         }),
     ],
     optimizeDeps: {
